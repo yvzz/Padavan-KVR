@@ -141,12 +141,51 @@ function button_restarteasytier() {
 
     var actionMode = (m == "1" || m == "2") ? ' Restarteasytier ' : ' Updateeasytier ';
 
-    change_easytier_enable(m); 
+    change_easytier_enable(m);
 
-    var $j = jQuery.noConflict(); 
+    var $j = jQuery.noConflict();
     $j.post('/apply.cgi', {
-        'action_mode': actionMode 
+        'action_mode': actionMode
     });
+}
+
+function et_upload(){
+    var inp = document.getElementById('et_zip_file');
+    var st = document.getElementById('et_upload_status');
+    if (!inp.value) {
+        alert('请先选择 EasyTier 离线包 zip 文件');
+        return;
+    }
+    if (!/\.zip$/i.test(inp.value)) {
+        alert('请选择 .zip 压缩包(如 easytier-linux-mipsel-v2.7.2.zip)');
+        return;
+    }
+    if (!window.FormData || !window.XMLHttpRequest) {
+        alert('浏览器版本过低, 不支持在线上传, 请升级浏览器');
+        return;
+    }
+    if (!confirm('将把压缩包内的 easytier-core / easytier-cli 安装到 /tmp/easytier/, 安装完成后需重启EasyTier生效。是否继续?'))
+        return;
+    st.innerHTML = '<font color="#0894CD">正在上传并安装, 请稍候(约9M)…</font>';
+    var fd = new FormData();
+    fd.append('et_zip', inp.files[0]);
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', 'et_upload.cgi', true);
+    xhr.onreadystatechange = function(){
+        if (xhr.readyState != 4)
+            return;
+        var txt = (xhr.responseText || '').replace(/^\s+|\s+$/g, '');
+        if (txt == 'OK') {
+            st.innerHTML = '';
+            if (confirm('离线包安装成功! 是否立即重启EasyTier使其生效?'))
+                button_restarteasytier();
+            else
+                st.innerHTML = '<font color="green">安装成功! 请手动重启EasyTier生效</font>';
+        } else {
+            st.innerHTML = '<font color="red">安装失败: ' + txt + '</font>';
+        }
+    };
+    xhr.send(fd);
 }
 
 function clearLog(){
@@ -426,6 +465,14 @@ function button_etweb(){
 	<td style="border-top: 0 none;">
 	<textarea maxlength="1024" class="input" name="easytier_core_args" id="easytier_core_args" placeholder="--lazy-p2p" style="width: 210px; height: 20px; resize: both; overflow: auto;"><% nvram_get_x("","easytier_core_args"); %></textarea>
 	<br>&nbsp;<span style="color:#888;">追加在启动命令末尾，留空表示不修改；修改后需重启插件生效</span>
+	</td>
+	</tr><td colspan="3"></td>
+	<tr>
+	<th width="30%" style="border-top: 0 none;" title="把官方发布的 zip 压缩包(如 easytier-linux-mipsel-v2.7.2.zip)上传到路由器，解包后将 easytier-core / easytier-cli 安装到 /tmp/easytier/，适合无法直连 GitHub 下载时使用">离线升级</th>
+	<td style="border-top: 0 none;">
+	<input type="file" name="et_zip" id="et_zip_file" class="input" style="width: 218px; height: 24px;" accept=".zip" />
+	<br>&nbsp;<span style="color:#888;">仅支持官方 easytier-linux-mipsel-vX.Y.Z.zip，安装成功后需重启EasyTier生效</span>
+	<br>&nbsp;<span id="et_upload_status" style="color:#888;"></span>&nbsp;<input class="btn btn-success" style="width: 100px" type="button" value="上传安装" onclick="et_upload()" />
 	</td>
 	</tr><td colspan="3"></td>
 	<tr>

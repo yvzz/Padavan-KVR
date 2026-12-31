@@ -1198,6 +1198,68 @@ status() {
 	exit 1
 }
 
+# 离线安装: 处理 web 上传的官方 zip (easytier-linux-mipsel-vX.Y.Z.zip)。
+# 无需网络: 解包后把 easytier-core / easytier-cli 安装到正式目录(et_pick_bin_dir)。
+# 失败原因写入 /tmp/.easytier_install_result(单行文本) 供 web 展示, 成功则不留该文件。
+install_zip() {
+	_zip="$1"
+	[ -z "$_zip" ] && _zip="/tmp/easytier_upload.zip"
+	_tmpdir="/tmp/easytier_install"
+	rm -f /tmp/.easytier_install_result
+
+	if [ ! -s "$_zip" ] ; then
+		echo "上传文件不存在" > /tmp/.easytier_install_result
+		exit 1
+	fi
+	# 解压峰值 = zip本体(约9.4M) + 解出内容(约9.4M), /tmp 余量不足 20M 直接拒绝
+	_avail=$(et_df_avail /tmp)
+	[ "$_avail" -lt 20480 ] && {
+		echo "/tmp 空间不足(当前可用 ${_avail}K, 需要 20M 以上)" > /tmp/.easytier_install_result
+		exit 1
+	}
+	if ! unzip -o "$_zip" -d "$_tmpdir" >/dev/null 2>&1 ; then
+		echo "解压失败, 请确认上传的是官方 zip 压缩包" > /tmp/.easytier_install_result
+		rm -rf "$_tmpdir"
+		exit 1
+	fi
+	_core=$(find "$_tmpdir" -type f -name easytier-core 2>/dev/null | head -n 1)
+	_cli=$(find "$_tmpdir" -type f -name easytier-cli 2>/dev/null | head -n 1)
+	if [ -z "$_core" ] ; then
+		echo "压缩包内未找到 easytier-core" > /tmp/.easytier_install_result
+		rm -rf "$_tmpdir"
+		exit 1
+	fi
+	_dest="$(et_pick_bin_dir)"
+	# 注意: 用"先拷临时名再 mv"而不是直接 cp 覆盖。进程正在运行时其 ELF 处于
+	# ETXTBSY 状态, 直接 cp -f 覆盖会失败; rename 替换则不受影响。
+	cp -f "$_core" "$_dest/.et-core.new" 2>/dev/null && \
+		mv -f "$_dest/.et-core.new" "$_dest/easytier-core" 2>/dev/null
+	chmod +x "$_dest/easytier-core" 2>/dev/null
+	if [ -n "$_cli" ] ; then
+		cp -f "$_cli" "$_dest/.et-cli.new" 2>/dev/null && \
+			mv -f "$_dest/.et-cli.new" "$_dest/easytier-cli" 2>/dev/null
+		chmod +x "$_dest/easytier-cli" 2>/dev/null
+	fi
+	rm -rf "$_tmpdir"
+	if ! et_bin_ok "$_dest/easytier-core" ; then
+		echo "安装失败: $(et_bin_why "$_dest/easytier-core")" > /tmp/.easytier_install_result
+		rm -f "$_dest/easytier-core" "$_dest/.et-core.new"
+		exit 1
+	fi
+	# 与 start_core/update_et 的路径收敛逻辑保持一致: 当前 core 路径为空或指向
+	# /tmp 下的旧位置时, 收敛到本次安装的正式路径; 用户自定义了其他路径则不覆盖,
+	# 只提示差异。
+	case "$et_core" in
+	''|'/tmp/easytier-core'|'/tmp/easytier-cli'|/tmp/easytier/*)
+		et_core="$_dest/easytier-core"
+		nvram set easytier_bin=$et_core ;;
+	*)
+		logg "注意: 当前配置的二进制路径为 $et_core, 离线包已安装到 $_dest/easytier-core" ;;
+	esac
+	logg "离线包安装成功: $_dest/easytier-core, 请重启EasyTier生效"
+	exit 0
+}
+
 case $1 in
 start)
 	start_et &
@@ -1211,6 +1273,9 @@ restart)
 	nvram set easytier_bin_bad=""
 	nvram set easytier_bin_bad_ts=""
 	start_et &
+	;;
+install_zip)
+	install_zip "$2"
 	;;
 update)
 	update_et &

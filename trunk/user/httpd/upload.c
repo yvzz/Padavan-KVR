@@ -348,6 +348,31 @@ do_restore_nv_post(const char *url, FILE *stream, int clen, char *boundary)
 	do_upload_file(stream, clen, NULL, upload_file, "file_nv", check_header_nvram, 8);
 }
 
+static int
+check_header_zip(const char *buf, long *file_len)
+{
+	/* zip 本地文件头: PK\x03\x04。zip 头部不含总长度字段,
+	 * 校验通过后不修改 *file_len(已初始化为 clen), 由 clen 自然收尾 */
+	if (memcmp(buf, "PK\x03\x04", 4) == 0)
+		return 0;
+
+	httpd_log("%s: 不正确的 %s 头部!", "EasyTier upload", "zip");
+
+	return -1;
+}
+
+void
+do_et_upload_post(const char *url, FILE *stream, int clen, char *boundary)
+{
+	const char *upload_file = "/tmp/easytier_upload.zip";
+	char bndr[128];
+
+	unlink(upload_file);
+	/* zip 头部不含总长度, 校验通过后靠 multipart 边界截尾(同 storage restore) */
+	snprintf(bndr, sizeof(bndr), "\r\n--%s", boundary);
+	do_upload_file(stream, clen, bndr, upload_file, "et_zip", check_header_zip, 4);
+}
+
 void
 do_restore_st_post(const char *url, FILE *stream, int clen, char *boundary)
 {

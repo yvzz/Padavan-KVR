@@ -4986,6 +4986,45 @@ do_restore_st_cgi(const char *url, FILE *stream)
 	}
 }
 
+#if defined (APP_EASYTIER)
+static void
+do_et_upload_cgi(const char *url, FILE *stream)
+{
+	const char *upload_file = "/tmp/easytier_upload.zip";
+	char errmsg[128] = "";
+	int ret = -1;
+	FILE *fp;
+	char *p;
+
+	if (f_exists(upload_file) && get_login_safe()) {
+		ret = eval("/usr/bin/easytier.sh", "install_zip", upload_file);
+	}
+
+	unlink(upload_file);
+
+	/* 响应体为纯文本, 页面用 XHR 上传并按内容判断结果:
+	 * "OK" = 安装成功, 其余为失败原因(由 easytier.sh install_zip 写入) */
+	if (ret == 0) {
+		fprintf(stream, "OK");
+		return;
+	}
+
+	if ((fp = fopen("/tmp/.easytier_install_result", "r")) != NULL) {
+		if (fgets(errmsg, sizeof(errmsg), fp) != NULL) {
+			/* 去掉行尾换行, 避免混入响应 */
+			for (p = errmsg + strlen(errmsg); p > errmsg && (p[-1] == '\n' || p[-1] == '\r'); )
+				*--p = '\0';
+		}
+		fclose(fp);
+	}
+
+	if (errmsg[0] == '\0')
+		snprintf(errmsg, sizeof(errmsg), "未知错误, 请查看系统日志");
+
+	fprintf(stream, "%s", errmsg);
+}
+#endif
+
 static void
 do_nvram_file(const char *url, FILE *stream)
 {
@@ -5208,6 +5247,9 @@ struct mime_handler mime_handlers[] = {
 	{ "upgrade.cgi*",    "text/html", no_cache_IE, do_upgrade_fw_post, do_upgrade_fw_cgi, 1 },
 	{ "restore_nv.cgi*", "text/html", no_cache_IE, do_restore_nv_post, do_restore_nv_cgi, 1 },
 	{ "restore_st.cgi*", "text/html", no_cache_IE, do_restore_st_post, do_restore_st_cgi, 1 },
+#if defined(APP_EASYTIER)
+	{ "et_upload.cgi*",  "text/html", no_cache_IE, do_et_upload_post, do_et_upload_cgi, 1 },
+#endif
 
 	{ NULL, NULL, NULL, NULL, NULL, 0 }
 };
