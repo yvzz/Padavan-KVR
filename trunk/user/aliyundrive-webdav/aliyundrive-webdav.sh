@@ -3,6 +3,11 @@
 user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 ald_renum=`nvram get ald_renum`
 
+# GitHub 下载加速: helper 缺失时兜底为仅直连
+gh_sources() { echo DIRECT ; }
+gh_probe() { return 1 ; }
+[ -f /usr/bin/gh_proxy.sh ] && . /usr/bin/gh_proxy.sh
+
 ald_restart () {
 relock="/var/lock/aliyundrive_restart.lock"
 if [ "$1" = "o" ] ; then
@@ -65,16 +70,24 @@ dl_ald() {
 		logger -t "【阿里云盘】" "下载 $tag 下载较慢，耐心等待"
   		ali_path=$(dirname "$aliyun")
 		[ ! -d "$ali_path" ] && mkdir -p "$ali_path"
- 		# 直连官方 GitHub(第三方加速源已移除)
- 		for proxy in DIRECT ; do
- 			gh_base="https://github.com/"
- 			proxy=""
+ 		# 下载源: 加速源逐个尝试(前置探测), 直连兜底, 慢速自动换源
+ 		for proxy in $(gh_sources) ; do
+ 			if [ "$proxy" = "DIRECT" ] ; then
+ 				gh_base="https://github.com/"
+ 				proxy=""
+ 				_sp="--speed-limit 1024 --speed-time 15"
+ 			else
+ 				gh_base="$proxy"
+ 				proxy="${proxy%%https://github.com/}"
+ 				_sp="--speed-limit 20480 --speed-time 10"
+ 				gh_probe "${gh_base}messense/aliyundrive-webdav/releases/download/${tag}/aliyundrive-webdav-${tag}.mipsel-unknown-linux-musl.tar.gz" || { logger -t "【阿里云盘】" "加速源 $proxy 不可用, 跳过"; continue; }
+ 			fi
    		length=$(wget --no-check-certificate -T 5 -t 3 "${gh_base}messense/aliyundrive-webdav/releases/download/${tag}/aliyundrive-webdav-${tag}.mipsel-unknown-linux-musl.tar.gz" -O /dev/null --spider --server-response 2>&1 | grep "[Cc]ontent-[Ll]ength" | grep -Eo '[0-9]+' | tail -n 1)
  		length=`expr $length + 512000`
 		length=`expr $length / 1048576`
  		ald_size0="$(check_disk_size $ali_path)"
- 		[ ! -z "$length" ] && logger -t "【阿里云盘】" "压缩包大小 ${length}M， 程序路径可用空间 ${ald_size0}M "
-       		curl --connect-timeout 5 --max-time 180 --speed-limit 1024 --speed-time 15 -Lko "/tmp/aliyundrive/aliyundrive.tar.gz" "${gh_base}messense/aliyundrive-webdav/releases/download/${tag}/aliyundrive-webdav-${tag}.mipsel-unknown-linux-musl.tar.gz" || wget --no-check-certificate -T 30 -O "/tmp/aliyundrive/aliyundrive.tar.gz" "${gh_base}messense/aliyundrive-webdav/releases/download/${tag}/aliyundrive-webdav-${tag}.mipsel-unknown-linux-musl.tar.gz"
+ 		[ ! -z "$length" ] && logger -t "【阿里云盘】" "压缩包大小 ${length}M， 程序路径可用空间 ${ald_size0}M (源: ${proxy:-直连})"
+       		curl --connect-timeout 5 --max-time 180 $_sp -Lko "/tmp/aliyundrive/aliyundrive.tar.gz" "${gh_base}messense/aliyundrive-webdav/releases/download/${tag}/aliyundrive-webdav-${tag}.mipsel-unknown-linux-musl.tar.gz" || wget --no-check-certificate -T 30 -O "/tmp/aliyundrive/aliyundrive.tar.gz" "${gh_base}messense/aliyundrive-webdav/releases/download/${tag}/aliyundrive-webdav-${tag}.mipsel-unknown-linux-musl.tar.gz"
 			if [ "$?" = 0 ] ; then
 				tar -xzvf /tmp/aliyundrive/aliyundrive.tar.gz -C $ali_path
 				rm -rf /tmp/aliyundrive/aliyundrive.tar.gz

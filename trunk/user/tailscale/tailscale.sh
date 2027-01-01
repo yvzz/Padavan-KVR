@@ -21,6 +21,12 @@ scriptfilepath=$(cd "$(dirname "$0")"; pwd)/$(basename $0)
 [ ! -d /etc/storage/tailscale ] && mkdir -p /etc/storage/tailscale
 tailscale_renum=`nvram get tailscale_renum`
 
+# GitHub 下载加速: helper 缺失时兜底为仅直连
+gh_sources() { echo DIRECT ; }
+gh_probe() { return 1 ; }
+[ -f /usr/bin/gh_proxy.sh ] && . /usr/bin/gh_proxy.sh
+
+
 ts_restart () {
 relock="/var/lock/tailscale_restart.lock"
 if [ "$1" = "o" ] ; then
@@ -79,16 +85,24 @@ dowload_ts() {
 	bin_path=$(dirname "$tailscaled")
 	[ ! -d "$bin_path" ] && mkdir -p "$bin_path"
 	logger -t "【Tailscale】" "开始下载 https://github.com/lmq8267/tailscale/releases/download/${tag}/tailscaled_full 到 $tailscaled"
-	# 直连官方 GitHub(第三方加速源已移除)
-	for proxy in DIRECT ; do
-		gh_base="https://github.com/"
-		proxy=""
+	# 下载源: 加速源逐个尝试(前置探测), 直连兜底, 慢速自动换源
+	for proxy in $(gh_sources) ; do
+		if [ "$proxy" = "DIRECT" ] ; then
+			gh_base="https://github.com/"
+			proxy=""
+			_sp="--speed-limit 1024 --speed-time 15"
+		else
+			gh_base="$proxy"
+			proxy="${proxy%%https://github.com/}"
+			_sp="--speed-limit 20480 --speed-time 10"
+			gh_probe "${gh_base}lmq8267/tailscale/releases/download/${tag}/tailscaled_full" || { logger -t "【Tailscale】" "加速源 $proxy 不可用, 跳过"; continue; }
+		fi
  	length=$(wget --no-check-certificate -T 5 -t 3 "${gh_base}lmq8267/tailscale/releases/download/${tag}/tailscaled_full" -O /dev/null --spider --server-response 2>&1 | grep "[Cc]ontent-[Ll]ength" | grep -Eo '[0-9]+' | tail -n 1)
  	length=`expr $length + 512000`
 	length=`expr $length / 1048576`
  	tailscaled_size0="$(check_disk_size $bin_path)"
- 	[ ! -z "$length" ] && logger -t "【Tailscale】" "程序大小 ${length}M， 程序路径可用空间 ${tailscaled_size0}M "
-        curl -Lko "$tailscaled" --connect-timeout 5 --max-time 180 --speed-limit 1024 --speed-time 15 "${gh_base}lmq8267/tailscale/releases/download/${tag}/tailscaled_full" || wget --no-check-certificate -T 30 -O "$tailscaled" "${gh_base}lmq8267/tailscale/releases/download/${tag}/tailscaled_full"
+ 	[ ! -z "$length" ] && logger -t "【Tailscale】" "程序大小 ${length}M， 程序路径可用空间 ${tailscaled_size0}M (源: ${proxy:-直连})"
+        curl -Lko "$tailscaled" --connect-timeout 5 --max-time 180 $_sp "${gh_base}lmq8267/tailscale/releases/download/${tag}/tailscaled_full" || wget --no-check-certificate -T 30 -O "$tailscaled" "${gh_base}lmq8267/tailscale/releases/download/${tag}/tailscaled_full"
 	if [ "$?" = 0 ] ; then
 		chmod +x $tailscaled
   		if [[ "$($tailscaled -h 2>&1 | wc -l)" -gt 3 ]] ; then

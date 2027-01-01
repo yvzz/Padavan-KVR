@@ -469,6 +469,21 @@ function updateDateTime()
                                                 <input type="text" maxlength="128" class="input" size="32" name="ntp_server1" value="<% nvram_get_x("","ntp_server1"); %>" onKeyPress="return is_string(this,event);"/>
                                             </td>
                                         </tr>
+                                        <tr>
+                                            <th>GitHub 下载加速:</th>
+                                            <td>
+                                                <select name="gh_mirror_mode" class="input">
+                                                    <option value="auto"    <% nvram_match_x("","gh_mirror_mode",   "auto","selected"); %>>自动换源 - 加速源优先, 直连兜底 (*)</option>
+                                                    <option value="ghfast"  <% nvram_match_x("","gh_mirror_mode", "ghfast","selected"); %>>ghfast.top 优先</option>
+                                                    <option value="v6"      <% nvram_match_x("","gh_mirror_mode",     "v6","selected"); %>>v6.gh-proxy.org 优先</option>
+                                                    <option value="hk"      <% nvram_match_x("","gh_mirror_mode",     "hk","selected"); %>>hk.gh-proxy.org 优先</option>
+                                                    <option value="cdn"     <% nvram_match_x("","gh_mirror_mode",    "cdn","selected"); %>>cdn.gh-proxy.org 优先</option>
+                                                    <option value="edgeone" <% nvram_match_x("","gh_mirror_mode", "edgeone","selected"); %>>edgeone.gh-proxy.org 优先</option>
+                                                    <option value="direct"  <% nvram_match_x("","gh_mirror_mode",  "direct","selected"); %>>仅直连 GitHub</option>
+                                                </select>
+                                                <span style="color:#888;">下载慢/失败时自动换源重试, 对 EasyTier/NPC/Tailscale/VNT/cloudflared/阿里云盘/AdGuardHome/caddy 生效</span>
+                                            </td>
+                                        </tr>
 
                                     </table>
 

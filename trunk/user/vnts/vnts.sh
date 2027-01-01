@@ -20,6 +20,11 @@ vnts_disable_relay=$(nvram get vnts_disable_relay)
 user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 vnts_renum=`nvram get vnts_renum`
 
+# GitHub 下载加速: helper 缺失时兜底为仅直连
+gh_sources() { echo DIRECT ; }
+gh_probe() { return 1 ; }
+[ -f /usr/bin/gh_proxy.sh ] && . /usr/bin/gh_proxy.sh
+
 vnts_restart () {
 relock="/var/lock/vnts_restart.lock"
 if [ "$1" = "o" ] ; then
@@ -77,16 +82,24 @@ dowload_vnts() {
 	bin_path=$(dirname "$VNTS")
 	[ ! -d "$bin_path" ] && mkdir -p "$bin_path"
 	logger -t "【VNT服务端】" "开始下载 https://github.com/lmq8267/vnt_s/releases/download/${tag}/vnts_mipsel-unknown-linux-musl 到 $VNTS"
-	# 直连官方 GitHub(第三方加速源已移除)
-	for proxy in DIRECT ; do
-		gh_base="https://github.com/"
-		proxy=""
+	# 下载源: 加速源逐个尝试(前置探测), 直连兜底, 慢速自动换源
+	for proxy in $(gh_sources) ; do
+		if [ "$proxy" = "DIRECT" ] ; then
+			gh_base="https://github.com/"
+			proxy=""
+			_sp="--speed-limit 1024 --speed-time 15"
+		else
+			gh_base="$proxy"
+			proxy="${proxy%%https://github.com/}"
+			_sp="--speed-limit 20480 --speed-time 10"
+			gh_probe "${gh_base}lmq8267/vnt_s/releases/download/${tag}/vnts_mipsel-unknown-linux-musl" || { logger -t "【VNT服务端】" "加速源 $proxy 不可用, 跳过"; continue; }
+		fi
  	length=$(wget --no-check-certificate -T 5 -t 3 "${gh_base}lmq8267/vnt_s/releases/download/${tag}/vnts_mipsel-unknown-linux-musl" -O /dev/null --spider --server-response 2>&1 | grep "[Cc]ontent-[Ll]ength" | grep -Eo '[0-9]+' | tail -n 1)
  	length=`expr $length + 512000`
 	length=`expr $length / 1048576`
  	vnts_size0="$(check_disk_size $bin_path)"
- 	[ ! -z "$length" ] && logger -t "【VNT服务端】" "程序大小 ${length}M， 程序路径可用空间 ${vnts_size0}M "
-        curl -Lko "$VNTS" --connect-timeout 5 --max-time 180 --speed-limit 1024 --speed-time 15 "${gh_base}lmq8267/vnt_s/releases/download/${tag}/vnts_mipsel-unknown-linux-musl" || wget --no-check-certificate -T 30 -O "$VNTS" "${gh_base}lmq8267/vnt_s/releases/download/${tag}/vnts_mipsel-unknown-linux-musl"
+ 	[ ! -z "$length" ] && logger -t "【VNT服务端】" "程序大小 ${length}M， 程序路径可用空间 ${vnts_size0}M (源: ${proxy:-直连})"
+        curl -Lko "$VNTS" --connect-timeout 5 --max-time 180 $_sp "${gh_base}lmq8267/vnt_s/releases/download/${tag}/vnts_mipsel-unknown-linux-musl" || wget --no-check-certificate -T 30 -O "$VNTS" "${gh_base}lmq8267/vnt_s/releases/download/${tag}/vnts_mipsel-unknown-linux-musl"
 	if [ "$?" = 0 ] ; then
 		chmod +x $VNTS
   		if [[ "$($VNTS -h 2>&1 | wc -l)" -gt 3 ]] ; then

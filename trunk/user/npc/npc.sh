@@ -25,6 +25,11 @@ NPC_FALLBACK_VER="v0.26.38"
 # 留空时用内置默认(Gitee 镜像), 也可在页面/NVRAM 里改成 jsDelivr 或自建服务器。
 NPC_DEPOT=`nvram get npc_depot`
 [ -z "$NPC_DEPOT" ] && NPC_DEPOT="https://gitee.com/vvvv/Padavan-depot/raw/dist"
+
+# GitHub 下载加速: helper 缺失时兜底为仅直连
+gh_sources() { echo DIRECT ; }
+gh_probe() { return 1 ; }
+[ -f /usr/bin/gh_proxy.sh ] && . /usr/bin/gh_proxy.sh
 NPC_BIN_DIR=""		# 由 npc_pick_dir 决定
 NPC_BIN=""		# 二进制完整路径
 NPC_VER_FILE=""		# 版本标记文件
@@ -287,8 +292,8 @@ npc_bin_ok()
 
 # 下载并解包一次(只负责把包拿下来解开, 结果由调用方判断)。
 # 参数: $1=版本 $2=是否走镜像站 $3=自定义直链(可空)
-# 下载源顺序: 自定义直链 → 自备仓库站(国内镜像) → 直连 GitHub。
-# 不再读取 github_proxy(加速源功能已从固件移除)。
+# 下载源顺序: 自定义直链 → 自备仓库站(国内镜像) → 直连 GitHub → 页面"GitHub 下载加速"选择的加速源。
+# 加速源输出形如 "https://ghfast.top/https://github.com/" (前缀+完整GitHub地址), gh-proxy 类站点通用。
 npc_dl_once()
 {
 	_dl_ver="$1"
@@ -304,18 +309,28 @@ npc_dl_once()
 			npc_proxys="DEPOT"
 			logger -t "【NPC】" "镜像站: ${NPC_DEPOT}/npc/${NPC_CHANNEL}/${NPC_TARBALL}"
 		fi
-		npc_proxys="$npc_proxys DIRECT"
+		npc_proxys="$npc_proxys DIRECT $(gh_sources | grep -v '^DIRECT$')"
 		logger -t "【NPC】" "下载源列表: $npc_proxys"
 	fi
 
 	for npc_proxy in $npc_proxys ; do
-		# 自定义直链 = 完整 URL; DEPOT = 自备仓库站; DIRECT = 直连
+		# 自定义直链 = 完整 URL; DEPOT = 自备仓库站; DIRECT = 直连; 其余 = gh-proxy 类加速源前缀
 		if [ -n "$_url_cfg" ] ; then
 			npc_dl_url="$_url_cfg"
 		elif [ "$npc_proxy" = "DEPOT" ] ; then
 			npc_dl_url="${NPC_DEPOT}/npc/${NPC_CHANNEL}/${NPC_TARBALL}"
-		else
+		elif [ "$npc_proxy" = "DIRECT" ] ; then
 			npc_dl_url="https://github.com/${NPC_REPO}/releases/download/${_dl_ver}/${NPC_TARBALL}"
+		else
+			npc_dl_url="${npc_proxy}https://github.com/${NPC_REPO}/releases/download/${_dl_ver}/${NPC_TARBALL}"
+		fi
+
+		# 加速源前置探测: 失效站(连得上但转发不通)秒跳过, 不进入长下载; 并启用慢速换源
+		if [ -n "$_url_cfg" ] || [ "$npc_proxy" = "DEPOT" ] || [ "$npc_proxy" = "DIRECT" ] ; then
+			_npc_sp=""
+		else
+			gh_probe "$npc_dl_url" || { logger -t "【NPC】" "加速源 $npc_proxy 不可用, 跳过"; continue; }
+			_npc_sp="--speed-limit 20480 --speed-time 10"
 		fi
 
 		# 主路径: 边下边解(不落压缩包)。
@@ -325,7 +340,7 @@ npc_dl_once()
 		# curl 的退出码用标记文件带出来(管道里 $? 只能拿到 tar 的)。
 		if [ -x /usr/bin/curl ] ; then
 			rm -f $NPC_BIN "$NPC_BIN_DIR/.dl_ok"
-			{ curl -L -k --connect-timeout 15 --max-time 300 "$npc_dl_url" 2>/dev/null && touch "$NPC_BIN_DIR/.dl_ok" ; } | tar -xz -C $NPC_BIN_DIR -f - 2>/dev/null
+			{ curl -L -k --connect-timeout 15 --max-time 300 $_npc_sp "$npc_dl_url" 2>/dev/null && touch "$NPC_BIN_DIR/.dl_ok" ; } | tar -xz -C $NPC_BIN_DIR -f - 2>/dev/null
 			_npc_tar_rc=$?
 			_npc_curl_ok=0
 			[ -f "$NPC_BIN_DIR/.dl_ok" ] && _npc_curl_ok=1

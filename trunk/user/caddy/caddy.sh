@@ -12,6 +12,11 @@ caddy_wip6=`nvram get caddy_wip6`
 scriptfilepath=$(cd "$(dirname "$0")"; pwd)/$(basename $0)
 caddy_renum=`nvram get caddy_renum`
 
+# GitHub 下载加速: helper 缺失时兜底为仅直连
+gh_sources() { echo DIRECT ; }
+gh_probe() { return 1 ; }
+[ -f /usr/bin/gh_proxy.sh ] && . /usr/bin/gh_proxy.sh
+
 caddy_restart () {
 relock="/var/lock/caddy_restart.lock"
 if [ "$1" = "o" ] ; then
@@ -47,16 +52,24 @@ caddy_dl() {
 	[ ! -d "$bin_path" ] && mkdir -p "$bin_path"
        if [ ! -f "$caddy_dir" ] || [[ "$($caddy_dir -h 2>&1 | wc -l)" -lt 2 ]] ; then
 		logger -t "【caddy】" "找不到caddy_filebrowser文件，下载caddy_filebrowser程序"
-		# 直连官方 GitHub(第三方加速源已移除)
-		for proxy in DIRECT ; do
-			gh_base="https://github.com/"
-			proxy=""
+		# 下载源: 加速源逐个尝试(前置探测), 直连兜底, 慢速自动换源
+		for proxy in $(gh_sources) ; do
+			if [ "$proxy" = "DIRECT" ] ; then
+				gh_base="https://github.com/"
+				proxy=""
+				_sp="--speed-limit 1024 --speed-time 15"
+			else
+				gh_base="$proxy"
+				proxy="${proxy%%https://github.com/}"
+				_sp="--speed-limit 20480 --speed-time 10"
+				gh_probe "${gh_base}lmq8267/padavan-KVR/blob/main/trunk/user/caddy/caddy_filebrowser" || { logger -t "【caddy】" "加速源 $proxy 不可用, 跳过"; continue; }
+			fi
   		length=$(wget --no-check-certificate -T 5 -t 3 "${gh_base}lmq8267/padavan-KVR/blob/main/trunk/user/caddy/caddy_filebrowser" -O /dev/null --spider --server-response 2>&1 | grep "[Cc]ontent-[Ll]ength" | grep -Eo '[0-9]+' | tail -n 1)
  		length=`expr $length + 512000`
 		length=`expr $length / 1048576`
  		caddy_size0="$(check_disk_size $bin_path)"
- 		[ ! -z "$length" ] && logger -t "【caddy】" "程序大小 ${length}M， 程序路径可用空间 ${caddy_size0}M "
-		curl -L -k -o "$caddy_dir" --connect-timeout 10 --retry 3 --max-time 180 --speed-limit 1024 --speed-time 15 "${gh_base}lmq8267/padavan-KVR/blob/main/trunk/user/caddy/caddy_filebrowser" || wget --no-check-certificate -T 30 -O "$caddy_dir" "${gh_base}lmq8267/padavan-KVR/blob/main/trunk/user/caddy/caddy_filebrowser"
+ 		[ ! -z "$length" ] && logger -t "【caddy】" "程序大小 ${length}M， 程序路径可用空间 ${caddy_size0}M (源: ${proxy:-直连})"
+		curl -L -k -o "$caddy_dir" --connect-timeout 10 --max-time 180 $_sp "${gh_base}lmq8267/padavan-KVR/blob/main/trunk/user/caddy/caddy_filebrowser" || wget --no-check-certificate -T 30 -O "$caddy_dir" "${gh_base}lmq8267/padavan-KVR/blob/main/trunk/user/caddy/caddy_filebrowser"
 		if [ "$?" = 0 ] ; then
 			chmod +x $caddy_dir
 			if [[ "$($caddy_dir -h 2>&1 | wc -l)" -gt 3 ]] ; then
@@ -89,16 +102,24 @@ caddy_dl2() {
        		[ -z "$tag" ] && tag="$( curl -Lk --connect-timeout 3 --max-time 8 --user-agent "$user_agent" -s  https://api.github.com/repos/lmq8267/caddy/releases/latest  2>&1 | grep 'tag_name' | cut -d\" -f4 )"
         	fi
 		[ -z "$tag" ] && logger -t "【caddy】" "无法获取最新版本,使用 v2.8.4" && tag="v2.8.4"
-		# 直连官方 GitHub(第三方加速源已移除)
-		for proxy in DIRECT ; do
-			gh_base="https://github.com/"
-			proxy=""
+		# 下载源: 加速源逐个尝试(前置探测), 直连兜底, 慢速自动换源
+		for proxy in $(gh_sources) ; do
+			if [ "$proxy" = "DIRECT" ] ; then
+				gh_base="https://github.com/"
+				proxy=""
+				_sp="--speed-limit 1024 --speed-time 15"
+			else
+				gh_base="$proxy"
+				proxy="${proxy%%https://github.com/}"
+				_sp="--speed-limit 20480 --speed-time 10"
+				gh_probe "${gh_base}lmq8267/caddy/releases/download/${tag}/caddy-mipsel-upx" || { logger -t "【caddy】" "加速源 $proxy 不可用, 跳过"; continue; }
+			fi
   		length=$(wget --no-check-certificate -T 5 -t 3 "${gh_base}lmq8267/caddy/releases/download/${tag}/caddy-mipsel-upx" -O /dev/null --spider --server-response 2>&1 | grep "[Cc]ontent-[Ll]ength" | grep -Eo '[0-9]+' | tail -n 1)
  		length=`expr $length + 512000`
 		length=`expr $length / 1048576`
  		caddy_size0="$(check_disk_size $bin_path)"
- 		[ ! -z "$length" ] && logger -t "【caddy】" "程序大小 ${length}M， 程序路径可用空间 ${caddy_size0}M "
-		curl -L -k -o "$caddy_dir" --connect-timeout 10 --retry 3 --max-time 180 --speed-limit 1024 --speed-time 15 "${gh_base}lmq8267/caddy/releases/download/${tag}/caddy-mipsel-upx" || wget --no-check-certificate -T 30 -O "$caddy_dir" "${gh_base}lmq8267/caddy/releases/download/${tag}/caddy-mipsel-upx"
+ 		[ ! -z "$length" ] && logger -t "【caddy】" "程序大小 ${length}M， 程序路径可用空间 ${caddy_size0}M (源: ${proxy:-直连})"
+		curl -L -k -o "$caddy_dir" --connect-timeout 10 --max-time 180 $_sp "${gh_base}lmq8267/caddy/releases/download/${tag}/caddy-mipsel-upx" || wget --no-check-certificate -T 30 -O "$caddy_dir" "${gh_base}lmq8267/caddy/releases/download/${tag}/caddy-mipsel-upx"
 		if [ "$?" = 0 ] ; then
 			chmod +x $caddy_dir
 			if [[ "$($caddy_dir -h 2>&1 | wc -l)" -gt 3 ]] ; then

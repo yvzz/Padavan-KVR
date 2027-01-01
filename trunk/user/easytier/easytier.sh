@@ -24,16 +24,21 @@ et_core_args="$(nvram get easytier_core_args)"
 [ -z "$et_web_port" ] && et_web_port=22020
 [ -z "$et_web_api" ] && et_web_port=11211
 user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
-# 国内镜像仓库(Gitee)按"基地址+GitHub路径"拼 URL。
+
+# GitHub 下载加速: helper 缺失时兜底为仅直连
+gh_sources() { echo DIRECT ; }
+gh_probe() { return 1 ; }
+[ -f /usr/bin/gh_proxy.sh ] && . /usr/bin/gh_proxy.sh
+
+# 官方 Gitee 镜像按"基地址+GitHub路径"拼 URL。
 # EasyTier 上游在国内 Gitee 同步了 release(easytier/EasyTier), 路径与 GitHub 完全一致,
 # 且 Gitee 对 owner 大小写不敏感(实测 /EasyTier/EasyTier/... 同样返回 200),
 # 因此把基地址换成 https://gitee.com/ 即可复用同一条路径, 无需任何目录改造。
 # 实测 9.4MB 约 4.6 秒(2MB/s), 远快于 GitHub 直连。
-# 顺序: 官方 Gitee 镜像 -> 直连, 404 由前置探测秒跳过。
-gh_mirrors="https://gitee.com/"
-# 不再内置/接受任何第三方加速代理(多数已失效 HTTP 000, 逐个探测纯属浪费时间);
-# 末尾 DIRECT 为哨兵(循环中置空 = 直连), 保证镜像失效时仍能下载。
-et_sources="$gh_mirrors DIRECT"
+# 注意: gitee 镜像只适配 EasyTier/EasyTier 这一个仓库, 仅用于官方 zip 下载;
+# 其余下载源由 /usr/bin/gh_proxy.sh 按页面"GitHub 下载加速"选择输出(加速源优先, 直连兜底)。
+gh_gitee="https://gitee.com/"
+et_sources="$(gh_sources)"
 easytier_renum=`nvram get easytier_renum`
 
 logg() {
@@ -390,7 +395,8 @@ dowload_et_official() {
 	bin_path=$(et_dir_of "$et_core")
 	[ ! -d "$bin_path" ] && mkdir -p "$bin_path"
 	zip_name="easytier-linux-mipsel-${tag}.zip"
-	for proxy in $et_sources ; do
+	# gitee 官方镜像优先 -> 页面选择的下载源 -> 直连兜底
+	for proxy in $gh_gitee $et_sources ; do
 	# 镜像=基地址+GitHub路径; DIRECT=直连
 	if [ "$proxy" = "DIRECT" ] ; then
 		gh_base="https://github.com/"

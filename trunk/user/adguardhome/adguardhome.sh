@@ -83,6 +83,11 @@ fi
 }
 adg_renum=`nvram get adg_renum`
 
+# GitHub 下载加速: helper 缺失时兜底为仅直连
+gh_sources() { echo DIRECT ; }
+gh_probe() { return 1 ; }
+[ -f /usr/bin/gh_proxy.sh ] && . /usr/bin/gh_proxy.sh
+
 adg_restart () {
 relock="/var/lock/AdGuardHome_restart.lock"
 if [ "$1" = "o" ] ; then
@@ -156,16 +161,24 @@ dl_adg() {
   		adg_path=$(dirname "$SVC_PATH")
     		[ ! -d "$adg_path" ] && mkdir -p "$adg_path"
 		logger -t "【AdGuardHome】" "下载${tag}版本 下载较慢，耐心等待"
-		# 直连官方 GitHub(第三方加速源已移除)
-		for proxy in DIRECT ; do
-			gh_base="https://github.com/"
-			proxy=""
+		# 下载源: 加速源逐个尝试(前置探测), 直连兜底, 慢速自动换源
+		for proxy in $(gh_sources) ; do
+			if [ "$proxy" = "DIRECT" ] ; then
+				gh_base="https://github.com/"
+				proxy=""
+				_sp="--speed-limit 1024 --speed-time 15"
+			else
+				gh_base="$proxy"
+				proxy="${proxy%%https://github.com/}"
+				_sp="--speed-limit 20480 --speed-time 10"
+				gh_probe "${gh_base}AdguardTeam/AdGuardHome/releases/download/${tag}/AdGuardHome_linux_mipsle_softfloat.tar.gz" || { logger -t "【AdGuardHome】" "加速源 $proxy 不可用, 跳过"; continue; }
+			fi
   			length=$(wget --no-check-certificate -T 5 -t 3 "${gh_base}AdguardTeam/AdGuardHome/releases/download/${tag}/AdGuardHome_linux_mipsle_softfloat.tar.gz" -O /dev/null --spider --server-response 2>&1 | grep "[Cc]ontent-[Ll]ength" | grep -Eo '[0-9]+' | tail -n 1)
  			length=`expr $length + 512000`
 			length=`expr $length / 1048576`
  			adg_size0="$(check_disk_size $adg_path)"
- 			[ ! -z "$length" ] && logger -t "【AdGuardHome】" "程序大小 ${length}M， 程序路径可用空间 ${adg_size0}M "
-			curl --connect-timeout 5 --max-time 180 --speed-limit 1024 --speed-time 15 -Lkso "/tmp/AdGuardHome/AdGuardHome.tar.gz" "${gh_base}AdguardTeam/AdGuardHome/releases/download/${tag}/AdGuardHome_linux_mipsle_softfloat.tar.gz" || wget --no-check-certificate -q -O "/tmp/AdGuardHome/AdGuardHome.tar.gz" "${gh_base}AdguardTeam/AdGuardHome/releases/download/${tag}/AdGuardHome_linux_mipsle_softfloat.tar.gz"
+ 			[ ! -z "$length" ] && logger -t "【AdGuardHome】" "程序大小 ${length}M， 程序路径可用空间 ${adg_size0}M (源: ${proxy:-直连})"
+			curl --connect-timeout 5 --max-time 180 $_sp -Lkso "/tmp/AdGuardHome/AdGuardHome.tar.gz" "${gh_base}AdguardTeam/AdGuardHome/releases/download/${tag}/AdGuardHome_linux_mipsle_softfloat.tar.gz" || wget --no-check-certificate -q -O "/tmp/AdGuardHome/AdGuardHome.tar.gz" "${gh_base}AdguardTeam/AdGuardHome/releases/download/${tag}/AdGuardHome_linux_mipsle_softfloat.tar.gz"
 			if [ "$?" = 0 ] ; then
 				tar -xzvf /tmp/AdGuardHome/AdGuardHome.tar.gz -C $adg_path
     				rm -f /tmp/AdGuardHome/AdGuardHome.tar.gz

@@ -420,6 +420,9 @@ struct nvram_pair router_defaults[] = {
 	{ "reboot_schedule_enable", "0" },
 	{ "reboot_schedule", "00000000000" },
 
+	/* GitHub 下载加速源: auto=自动换源(加速源优先,直连兜底) direct=仅直连 其余=指定加速源名 */
+	{ "gh_mirror_mode", "auto" },
+
 
 
 #if defined(APP_KOOLPROXY)
